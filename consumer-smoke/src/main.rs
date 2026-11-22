@@ -2,7 +2,9 @@
 use floksrs::controls::{Action, Kind, Widget};
 use frnlrs::semantic::Data;
 use kloksrs::registry::{ServiceDefinition, ServiceState};
-use skipo_rs::application::{Application, Error, Host, Input, NativeService, Phase, Step, Workflow};
+use skipo_rs::application::{
+    Application, Error, Host, Input, NativeService, Phase, Step, Workflow,
+};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -72,13 +74,14 @@ fn main() {
     assert_eq!(app.discover("numeric.increment"), vec!["one".to_owned()]);
     assert_eq!(app.start(), Err(Error::MissingHost("clock".into())));
     assert_eq!(app.invoke("one", Data::Integer(20)), Err(Error::NotRunning));
-    app.inject_host(
-        Box::new(NativeHost),
-        BTreeSet::from(["clock".to_owned()]),
-    )
-    .unwrap();
+    app.inject_host(Box::new(NativeHost), BTreeSet::from(["clock".to_owned()]))
+        .unwrap();
     assert_eq!(app.host().unwrap().now_ms(), Ok(1234));
-    assert!(app.host().unwrap().request("https://example.test", &[]).is_err());
+    assert!(app
+        .host()
+        .unwrap()
+        .request("https://example.test", &[])
+        .is_err());
     assert!(app.host().unwrap().read_workspace("missing").is_err());
     app.start().unwrap();
     assert_eq!(app.state("two"), Ok(ServiceState::Running));
@@ -91,8 +94,14 @@ fn main() {
         ],
     };
     let flag = AtomicBool::new(false);
-    assert_eq!(app.execute_workflow(&flow, "real", &flag).unwrap()["b"], Data::Integer(42));
-    assert_eq!(app.execute_workflow(&flow, "real", &flag).unwrap()["b"], Data::Integer(42));
+    assert_eq!(
+        app.execute_workflow(&flow, "real", &flag).unwrap()["b"],
+        Data::Integer(42)
+    );
+    assert_eq!(
+        app.execute_workflow(&flow, "real", &flag).unwrap()["b"],
+        Data::Integer(42)
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     let mut cycle = flow.clone();
@@ -122,7 +131,10 @@ fn main() {
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert!(matches!(
         app.dispatch_widget("trigger", Action::Activate, Data::Text("bad".into())),
-        Err(Error::Service { operation: "invoke", .. })
+        Err(Error::Service {
+            operation: "invoke",
+            ..
+        })
     ));
     let state = &app.ui.runtime.entity("trigger").unwrap().data;
     assert_eq!(state.get("command_success"), Some(&Data::Bool(false)));
@@ -172,7 +184,10 @@ fn main() {
         .unwrap();
     assert!(matches!(
         recovery.start(),
-        Err(Error::Service { operation: "start_rollback", .. })
+        Err(Error::Service {
+            operation: "start_rollback",
+            ..
+        })
     ));
     assert_eq!(recovery.phase(), Phase::Degraded);
     assert_eq!(recovery.state("base"), Ok(ServiceState::Running));
@@ -205,12 +220,13 @@ fn main() {
     let retry_flow = Workflow {
         id: "retry-flow".into(),
         steps: vec![
-            Step::new("only", "transient", Input::Literal(Data::Integer(7)))
-                .retry_idempotent(1),
+            Step::new("only", "transient", Input::Literal(Data::Integer(7))).retry_idempotent(1),
         ],
     };
     assert_eq!(
-        retry_app.execute_workflow(&retry_flow, "try", &flag).unwrap()["only"],
+        retry_app
+            .execute_workflow(&retry_flow, "try", &flag)
+            .unwrap()["only"],
         Data::Integer(7)
     );
     assert_eq!(retries.load(Ordering::SeqCst), 2);
