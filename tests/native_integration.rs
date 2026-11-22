@@ -180,7 +180,10 @@ fn host_and_ui_flow_fail_closed_and_cleanup() {
     assert_eq!(state.get("command_error"), Some(&Data::Null));
     assert!(matches!(
         app.dispatch_widget("trigger", Action::Activate, Data::Text("invalid".into())),
-        Err(Error::Service { operation: "invoke", .. })
+        Err(Error::Service {
+            operation: "invoke",
+            ..
+        })
     ));
     let state = &app.ui.runtime.entity("trigger").unwrap().data;
     assert_eq!(state.get("command_success"), Some(&Data::Bool(false)));
