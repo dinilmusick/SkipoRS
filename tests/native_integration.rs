@@ -571,3 +571,55 @@ fn optional_service_installation_requires_host_capabilities() {
     );
     assert_eq!(app.discover("optional"), vec!["conditional".to_owned()]);
 }
+
+#[test]
+fn workflow_correlation_and_ui_results_do_not_escape_execution_epoch() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&calls);
+    let mut app = Application::new("epoch", "1").unwrap();
+    app.register_krnl(ServiceDefinition::new("service", "1").unwrap(), move |value: Data| {
+        count.fetch_add(1, Ordering::SeqCst);
+        Ok::<_, String>(value)
+    })
+    .unwrap();
+    app.start().unwrap();
+    let flow = Workflow {
+        id: "stable".into(),
+        steps: vec![Step::new("one", "service", Input::Literal(Data::Integer(5)))],
+    };
+    let cancelled = AtomicBool::new(false);
+    assert_eq!(
+        app.execute_workflow(&flow, "correlation", &cancelled).unwrap()["one"],
+        Data::Integer(5)
+    );
+    assert_eq!(
+        app.execute_workflow(&flow, "correlation", &cancelled).unwrap()["one"],
+        Data::Integer(5)
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    app.bind_widget(Widget::new("ui", Kind::Button, None), "service").unwrap();
+    assert_eq!(
+        app.dispatch_widget("ui", Action::Activate, Data::Integer(6)),
+        Ok(Data::Integer(6))
+    );
+    assert!(app.command_results.contains_key("ui"));
+    app.stop().unwrap();
+    assert!(!app.command_results.contains_key("ui"));
+    app.start().unwrap();
+    // The same correlation after stop/start must invoke the actual service.
+    assert_eq!(
+        app.execute_workflow(&flow, "correlation", &cancelled).unwrap()["one"],
+        Data::Integer(5)
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    app.stop().unwrap();
+    app.inject_host(Box::new(TestHost), BTreeSet::from(["clock".to_owned()]))
+        .unwrap();
+    app.start().unwrap();
+    assert_eq!(
+        app.execute_workflow(&flow, "correlation", &cancelled).unwrap()["one"],
+        Data::Integer(5)
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    app.dispose().unwrap();
+}
