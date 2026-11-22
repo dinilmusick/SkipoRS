@@ -1,5 +1,5 @@
 //! Compile and run a generated Rust application independently of SkipoRS.
-use skipo_rs::environment::plan_env_file;
+use skipo_rs::app_env::validate_app_env;
 use skipo_rs::scaffold::{plan_rust_scaffold, write_rust_scaffold};
 use std::fs;
 use std::process::Command;
@@ -17,7 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for (path, bytes) in expected {
             assert_eq!(fs::read_to_string(app.join(path))?, bytes);
         }
-        plan_env_file(&fs::read_to_string(app.join(".env.example"))?, true)
+        validate_app_env(&fs::read_to_string(app.join(".env.example"))?)
             .map_err(|errors| format!("environment rejected: {errors:?}"))?;
         let output = Command::new("cargo")
             .arg("run")
