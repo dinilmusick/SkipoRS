@@ -447,21 +447,42 @@ impl Application {
             .retain(|w, _| self.ui.controls.get(w).is_some());
         Ok(count)
     }
+    /// Host-observed action is validated through Floks/Frnl before a bound Skipo command.
+    /// Completion and failure are recorded in the actual Frnl semantic entity.
     pub fn dispatch_widget(
         &mut self,
         id: &str,
         action: UiAction,
         payload: Data,
     ) -> Result<Data, Error> {
-        self.ui
-            .dispatch(id, action)
-            .map_err(|e| Error::Ui(format!("{e:?}")))?;
+        if self.phase != Phase::Running {
+            return Err(Error::NotRunning);
+        }
         let service = self
             .bindings
             .get(id)
             .cloned()
             .ok_or_else(|| Error::Ui("unbound widget".into()))?;
+        self.ui
+            .dispatch(id, action)
+            .map_err(|e| Error::Ui(format!("{e:?}")))?;
         let result = self.invoke(&service, payload);
+        let (success, output, error) = match &result {
+            Ok(data) => (true, data.clone(), Data::Null),
+            Err(reason) => (false, Data::Null, Data::Text(format!("{reason:?}"))),
+        };
+        self.ui
+            .runtime
+            .set_data(id, "command_success", Data::Bool(success))
+            .map_err(|e| Error::Ui(format!("{e:?}")))?;
+        self.ui
+            .runtime
+            .set_data(id, "command_output", output)
+            .map_err(|e| Error::Ui(format!("{e:?}")))?;
+        self.ui
+            .runtime
+            .set_data(id, "command_error", error)
+            .map_err(|e| Error::Ui(format!("{e:?}")))?;
         self.command_results.insert(id.into(), result.clone());
         result
     }
