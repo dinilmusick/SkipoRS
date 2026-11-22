@@ -377,7 +377,9 @@ impl Application {
         self.stop()?;
         // A never-started graph can have unresolved dependencies. No service is
         // running, so dispose registered handles in stable lexical order.
-        let order = self.order().unwrap_or_else(|_| self.services.keys().cloned().collect());
+        let order = self
+            .order()
+            .unwrap_or_else(|_| self.services.keys().cloned().collect());
         for id in order.into_iter().rev() {
             self.services
                 .get_mut(&id)

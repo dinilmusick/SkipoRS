@@ -434,9 +434,10 @@ impl NativeService for DirtyStart {
 fn failed_start_and_failed_cleanup_retains_resource_and_running_dependencies() {
     let cleanup = Arc::new(AtomicUsize::new(0));
     let mut app = Application::new("recovery", "1").unwrap();
-    app.register_krnl(ServiceDefinition::new("base", "1").unwrap(), |value: Data| {
-        Ok::<_, String>(value)
-    })
+    app.register_krnl(
+        ServiceDefinition::new("base", "1").unwrap(),
+        |value: Data| Ok::<_, String>(value),
+    )
     .unwrap();
     app.register(
         ServiceDefinition::new("failing", "1")
