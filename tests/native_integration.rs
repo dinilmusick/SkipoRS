@@ -577,27 +577,37 @@ fn workflow_correlation_and_ui_results_do_not_escape_execution_epoch() {
     let calls = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&calls);
     let mut app = Application::new("epoch", "1").unwrap();
-    app.register_krnl(ServiceDefinition::new("service", "1").unwrap(), move |value: Data| {
-        count.fetch_add(1, Ordering::SeqCst);
-        Ok::<_, String>(value)
-    })
+    app.register_krnl(
+        ServiceDefinition::new("service", "1").unwrap(),
+        move |value: Data| {
+            count.fetch_add(1, Ordering::SeqCst);
+            Ok::<_, String>(value)
+        },
+    )
     .unwrap();
     app.start().unwrap();
     let flow = Workflow {
         id: "stable".into(),
-        steps: vec![Step::new("one", "service", Input::Literal(Data::Integer(5)))],
+        steps: vec![Step::new(
+            "one",
+            "service",
+            Input::Literal(Data::Integer(5)),
+        )],
     };
     let cancelled = AtomicBool::new(false);
     assert_eq!(
-        app.execute_workflow(&flow, "correlation", &cancelled).unwrap()["one"],
+        app.execute_workflow(&flow, "correlation", &cancelled)
+            .unwrap()["one"],
         Data::Integer(5)
     );
     assert_eq!(
-        app.execute_workflow(&flow, "correlation", &cancelled).unwrap()["one"],
+        app.execute_workflow(&flow, "correlation", &cancelled)
+            .unwrap()["one"],
         Data::Integer(5)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 1);
-    app.bind_widget(Widget::new("ui", Kind::Button, None), "service").unwrap();
+    app.bind_widget(Widget::new("ui", Kind::Button, None), "service")
+        .unwrap();
     assert_eq!(
         app.dispatch_widget("ui", Action::Activate, Data::Integer(6)),
         Ok(Data::Integer(6))
@@ -608,7 +618,8 @@ fn workflow_correlation_and_ui_results_do_not_escape_execution_epoch() {
     app.start().unwrap();
     // The same correlation after stop/start must invoke the actual service.
     assert_eq!(
-        app.execute_workflow(&flow, "correlation", &cancelled).unwrap()["one"],
+        app.execute_workflow(&flow, "correlation", &cancelled)
+            .unwrap()["one"],
         Data::Integer(5)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 3);
@@ -617,7 +628,8 @@ fn workflow_correlation_and_ui_results_do_not_escape_execution_epoch() {
         .unwrap();
     app.start().unwrap();
     assert_eq!(
-        app.execute_workflow(&flow, "correlation", &cancelled).unwrap()["one"],
+        app.execute_workflow(&flow, "correlation", &cancelled)
+            .unwrap()["one"],
         Data::Integer(5)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 4);
