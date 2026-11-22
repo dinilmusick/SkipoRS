@@ -280,3 +280,126 @@ fn failed_teardown_preserves_dependencies_and_blocks_restart_until_recovered() {
     assert_eq!(app.state("base"), Ok(ServiceState::Stopped));
     app.dispose().unwrap();
 }
+
+#[test]
+fn typed_field_mapping_propagates_real_output_and_reports_missing_fields() {
+    let mut app = Application::new("fields", "1").unwrap();
+    app.register_krnl(
+        ServiceDefinition::new("produce", "1").unwrap(),
+        |_: Data| {
+            Ok::<_, String>(Data::Object(std::collections::BTreeMap::from([
+                ("value".to_owned(), Data::Integer(5)),
+            ])))
+        },
+    )
+    .unwrap();
+    app.register_krnl(
+        ServiceDefinition::new("consume", "1")
+            .unwrap()
+            .with_dependency("produce"),
+        |data: Data| match data {
+            Data::Integer(value) => Ok(Data::Integer(value * 3)),
+            _ => Err("expected mapped integer".to_owned()),
+        },
+    )
+    .unwrap();
+    app.start().unwrap();
+    let flow = Workflow {
+        id: "mapped".into(),
+        steps: vec![
+            Step::new("a", "produce", Input::Literal(Data::Null)),
+            Step::new(
+                "b",
+                "consume",
+                Input::FromField {
+                    step: "a".into(),
+                    field: "value".into(),
+                },
+            )
+            .after("a"),
+        ],
+    };
+    let cancelled = AtomicBool::new(false);
+    assert_eq!(
+        app.execute_workflow(&flow, "field", &cancelled)
+            .unwrap()["b"],
+        Data::Integer(15)
+    );
+    let mut absent = flow.clone();
+    if let Input::FromField { field, .. } = &mut absent.steps[1].input {
+        *field = "missing".into();
+    }
+    assert!(matches!(
+        app.execute_workflow(&absent, "missing", &cancelled),
+        Err(Error::Workflow { step, .. }) if step == "b"
+    ));
+    let mut undeclared = flow.clone();
+    undeclared.steps[1].dependencies.clear();
+    assert_eq!(
+        app.workflow_plan(&undeclared),
+        Err(Error::Invalid("implicit output dependency"))
+    );
+}
+#[test]
+fn bounded_retry_and_between_operations_cancellation() {
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let observed = Arc::clone(&attempts);
+    let mut retry = Application::new("retry", "1").unwrap();
+    retry
+        .register_krnl(ServiceDefinition::new("transient", "1").unwrap(), move |data: Data| {
+            if observed.fetch_add(1, Ordering::SeqCst) == 0 {
+                Err("transient".into())
+            } else {
+                Ok(data)
+            }
+        })
+        .unwrap();
+    retry.start().unwrap();
+    let flow = Workflow {
+        id: "retry".into(),
+        steps: vec![
+            Step::new("one", "transient", Input::Literal(Data::Integer(8)))
+                .retry_idempotent(1),
+        ],
+    };
+    assert_eq!(
+        retry
+            .execute_workflow(&flow, "try", &AtomicBool::new(false))
+            .unwrap()["one"],
+        Data::Integer(8)
+    );
+    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    let signal = Arc::new(AtomicBool::new(false));
+    let host_signal = Arc::clone(&signal);
+    let reached = Arc::new(AtomicUsize::new(0));
+    let reached_handler = Arc::clone(&reached);
+    let mut app = Application::new("cancel", "1").unwrap();
+    app.register_krnl(ServiceDefinition::new("first", "1").unwrap(), move |v: Data| {
+        host_signal.store(true, Ordering::Release);
+        Ok::<_, String>(v)
+    })
+    .unwrap();
+    app.register_krnl(
+        ServiceDefinition::new("second", "1")
+            .unwrap()
+            .with_dependency("first"),
+        move |v: Data| {
+            reached_handler.fetch_add(1, Ordering::SeqCst);
+            Ok::<_, String>(v)
+        },
+    )
+    .unwrap();
+    app.start().unwrap();
+    let steps = Workflow {
+        id: "cancel".into(),
+        steps: vec![
+            Step::new("one", "first", Input::Literal(Data::Integer(1))),
+            Step::new("two", "second", Input::FromStep("one".into())).after("one"),
+        ],
+    };
+    assert_eq!(
+        app.execute_workflow(&steps, "early", &signal),
+        Err(Error::Cancelled)
+    );
+    assert_eq!(reached.load(Ordering::SeqCst), 0);
+}
