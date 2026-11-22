@@ -16,22 +16,41 @@ pub enum Error {
     NotRunning,
     Disposed,
     MissingHost(String),
-    Service { id: String, operation: &'static str, reason: String },
-    Workflow { step: String, reason: String },
+    Service {
+        id: String,
+        operation: &'static str,
+        reason: String,
+    },
+    Workflow {
+        step: String,
+        reason: String,
+    },
     Cancelled,
     Ui(String),
 }
 impl From<RegistryError> for Error {
-    fn from(e: RegistryError) -> Self { Self::Registry(e) }
+    fn from(e: RegistryError) -> Self {
+        Self::Registry(e)
+    }
 }
 
 /// All host access is explicit. Default methods reject unsupported capabilities.
 pub trait Host: Send {
-    fn now_ms(&self) -> Result<u64, String> { Err("clock unavailable".into()) }
-    fn read_workspace(&self, _path: &str) -> Result<Vec<u8>, String> { Err("workspace unavailable".into()) }
-    fn write_workspace(&self, _path: &str, _bytes: &[u8]) -> Result<(), String> { Err("workspace unavailable".into()) }
-    fn request(&self, _endpoint: &str, _body: &[u8]) -> Result<Vec<u8>, String> { Err("transport unavailable".into()) }
-    fn config(&self, _key: &str) -> Result<String, String> { Err("configuration unavailable".into()) }
+    fn now_ms(&self) -> Result<u64, String> {
+        Err("clock unavailable".into())
+    }
+    fn read_workspace(&self, _path: &str) -> Result<Vec<u8>, String> {
+        Err("workspace unavailable".into())
+    }
+    fn write_workspace(&self, _path: &str, _bytes: &[u8]) -> Result<(), String> {
+        Err("workspace unavailable".into())
+    }
+    fn request(&self, _endpoint: &str, _body: &[u8]) -> Result<Vec<u8>, String> {
+        Err("transport unavailable".into())
+    }
+    fn config(&self, _key: &str) -> Result<String, String> {
+        Err("configuration unavailable".into())
+    }
 }
 pub trait NativeService: Send {
     fn start(&mut self) -> Result<(), String>;
@@ -41,12 +60,20 @@ pub trait NativeService: Send {
 }
 
 /// Thin adapter; KrnlRS retains ownership of the actual execution and lifecycle.
-pub struct KrnlBinding<F> { inner: KrnlService<F> }
+pub struct KrnlBinding<F> {
+    inner: KrnlService<F>,
+}
 impl<F> KrnlBinding<F> {
-    pub fn new(function: F) -> Self { Self { inner: KrnlService::new(function) } }
+    pub fn new(function: F) -> Self {
+        Self {
+            inner: KrnlService::new(function),
+        }
+    }
 }
 impl<F> NativeService for KrnlBinding<F>
-where F: Functionality<Data, Data, String> + Send {
+where
+    F: Functionality<Data, Data, String> + Send,
+{
     fn start(&mut self) -> Result<(), String> {
         self.inner.start().map_err(|e| format!("{e:?}"))
     }
@@ -61,10 +88,18 @@ where F: Functionality<Data, Data, String> + Send {
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Phase { Created, Running, Stopped, Disposed }
+pub enum Phase {
+    Created,
+    Running,
+    Stopped,
+    Disposed,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Input { Literal(Data), FromStep(String) }
+pub enum Input {
+    Literal(Data),
+    FromStep(String),
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
     pub id: String,
@@ -77,18 +112,30 @@ pub struct Step {
 }
 impl Step {
     pub fn new(id: impl Into<String>, service: impl Into<String>, input: Input) -> Self {
-        Self { id: id.into(), service: service.into(), dependencies: BTreeSet::new(),
-            input, retries: 0, idempotent: false }
+        Self {
+            id: id.into(),
+            service: service.into(),
+            dependencies: BTreeSet::new(),
+            input,
+            retries: 0,
+            idempotent: false,
+        }
     }
     pub fn after(mut self, id: impl Into<String>) -> Self {
-        self.dependencies.insert(id.into()); self
+        self.dependencies.insert(id.into());
+        self
     }
     pub fn retry_idempotent(mut self, retries: u8) -> Self {
-        self.idempotent = true; self.retries = retries; self
+        self.idempotent = true;
+        self.retries = retries;
+        self
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Workflow { pub id: String, pub steps: Vec<Step> }
+pub struct Workflow {
+    pub id: String,
+    pub steps: Vec<Step>,
+}
 
 pub struct Application {
     pub name: String,
@@ -111,39 +158,81 @@ impl Application {
         if name.trim().is_empty() || version.trim().is_empty() {
             return Err(Error::Invalid("application identity required"));
         }
-        Ok(Self { name, version, registry: ServiceRegistry::new(),
-            services: BTreeMap::new(), started: Vec::new(), phase: Phase::Created,
-            required_host: BTreeSet::new(), available_host: BTreeSet::new(), host: None,
-            ui: Bridge::new(), bindings: BTreeMap::new(),
-            command_results: BTreeMap::new(), completed: BTreeMap::new() })
+        Ok(Self {
+            name,
+            version,
+            registry: ServiceRegistry::new(),
+            services: BTreeMap::new(),
+            started: Vec::new(),
+            phase: Phase::Created,
+            required_host: BTreeSet::new(),
+            available_host: BTreeSet::new(),
+            host: None,
+            ui: Bridge::new(),
+            bindings: BTreeMap::new(),
+            command_results: BTreeMap::new(),
+            completed: BTreeMap::new(),
+        })
     }
-    pub fn phase(&self) -> Phase { self.phase }
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
     pub fn require_host(&mut self, capability: impl Into<String>) -> Result<(), Error> {
-        if self.phase != Phase::Created { return Err(Error::Invalid("requirements are frozen")); }
+        if self.phase != Phase::Created {
+            return Err(Error::Invalid("requirements are frozen"));
+        }
         let cap = capability.into();
-        if cap.trim().is_empty() { return Err(Error::Invalid("empty capability")); }
-        self.required_host.insert(cap); Ok(())
+        if cap.trim().is_empty() {
+            return Err(Error::Invalid("empty capability"));
+        }
+        self.required_host.insert(cap);
+        Ok(())
     }
-    pub fn inject_host(&mut self, host: Box<dyn Host>, capabilities: BTreeSet<String>) -> Result<(), Error> {
-        if self.phase == Phase::Disposed { return Err(Error::Disposed); }
-        if self.phase == Phase::Running { return Err(Error::Invalid("cannot replace running host")); }
-        self.host = Some(host); self.available_host = capabilities; Ok(())
+    pub fn inject_host(
+        &mut self,
+        host: Box<dyn Host>,
+        capabilities: BTreeSet<String>,
+    ) -> Result<(), Error> {
+        if self.phase == Phase::Disposed {
+            return Err(Error::Disposed);
+        }
+        if self.phase == Phase::Running {
+            return Err(Error::Invalid("cannot replace running host"));
+        }
+        self.host = Some(host);
+        self.available_host = capabilities;
+        Ok(())
     }
     pub fn host(&self) -> Result<&dyn Host, Error> {
-        self.host.as_deref().ok_or_else(|| Error::MissingHost("host".into()))
+        self.host
+            .as_deref()
+            .ok_or_else(|| Error::MissingHost("host".into()))
     }
-    pub fn register(&mut self, def: ServiceDefinition, service: impl NativeService + 'static) -> Result<(), Error> {
-        if self.phase != Phase::Created { return Err(Error::Invalid("registration is closed")); }
+    pub fn register(
+        &mut self,
+        def: ServiceDefinition,
+        service: impl NativeService + 'static,
+    ) -> Result<(), Error> {
+        if self.phase != Phase::Created {
+            return Err(Error::Invalid("registration is closed"));
+        }
         let id = def.id.clone();
         self.registry.register(def)?;
-        self.services.insert(id, Box::new(service)); Ok(())
+        self.services.insert(id, Box::new(service));
+        Ok(())
     }
     pub fn register_krnl<F>(&mut self, def: ServiceDefinition, function: F) -> Result<(), Error>
-    where F: Functionality<Data, Data, String> + Send + 'static {
+    where
+        F: Functionality<Data, Data, String> + Send + 'static,
+    {
         self.register(def, KrnlBinding::new(function))
     }
     pub fn discover(&self, cap: &str) -> Vec<String> {
-        self.registry.discover(cap).iter().map(|s| s.id.clone()).collect()
+        self.registry
+            .discover(cap)
+            .iter()
+            .map(|s| s.id.clone())
+            .collect()
     }
     pub fn state(&self, id: &str) -> Result<ServiceState, Error> {
         Ok(self.registry.state(id)?)
@@ -153,14 +242,20 @@ impl Application {
         let mut seen = BTreeSet::new();
         for id in self.services.keys() {
             for dep in self.registry.dependency_order(id)? {
-                if seen.insert(dep.clone()) { result.push(dep); }
+                if seen.insert(dep.clone()) {
+                    result.push(dep);
+                }
             }
         }
         Ok(result)
     }
     pub fn start(&mut self) -> Result<(), Error> {
-        if self.phase == Phase::Disposed { return Err(Error::Disposed); }
-        if self.phase == Phase::Running { return Ok(()); }
+        if self.phase == Phase::Disposed {
+            return Err(Error::Disposed);
+        }
+        if self.phase == Phase::Running {
+            return Ok(());
+        }
         for cap in &self.required_host {
             if self.host.is_none() || !self.available_host.contains(cap) {
                 return Err(Error::MissingHost(cap.clone()));
@@ -171,37 +266,58 @@ impl Application {
             if self.registry.state(&id)? == ServiceState::Registered {
                 self.registry.transition(&id, ServiceState::Initialized)?;
             }
-            let result = self.services.get_mut(&id)
-                .ok_or_else(|| Error::MissingService(id.clone()))?.start();
+            let result = self
+                .services
+                .get_mut(&id)
+                .ok_or_else(|| Error::MissingService(id.clone()))?
+                .start();
             if let Err(reason) = result {
-                if let Some(service) = self.services.get_mut(&id) { let _ = service.stop(); }
+                if let Some(service) = self.services.get_mut(&id) {
+                    let _ = service.stop();
+                }
                 let _ = self.stop();
-                return Err(Error::Service { id, operation: "start", reason });
+                return Err(Error::Service {
+                    id,
+                    operation: "start",
+                    reason,
+                });
             }
             if let Err(err) = self.registry.transition(&id, ServiceState::Running) {
-                if let Some(service) = self.services.get_mut(&id) { let _ = service.stop(); }
+                if let Some(service) = self.services.get_mut(&id) {
+                    let _ = service.stop();
+                }
                 let _ = self.stop();
                 return Err(err.into());
             }
             self.started.push(id);
         }
-        self.phase = Phase::Running; Ok(())
+        self.phase = Phase::Running;
+        Ok(())
     }
     pub fn stop(&mut self) -> Result<(), Error> {
-        if self.phase == Phase::Disposed { return Err(Error::Disposed); }
+        if self.phase == Phase::Disposed {
+            return Err(Error::Disposed);
+        }
         let mut first_error = None;
         let mut still_running = Vec::new();
         for id in self.started.iter().rev() {
-            let result = self.services.get_mut(id)
-                .ok_or_else(|| Error::MissingService(id.clone()))?.stop();
+            let result = self
+                .services
+                .get_mut(id)
+                .ok_or_else(|| Error::MissingService(id.clone()))?
+                .stop();
             match result {
-                Ok(()) => if let Err(e) = self.registry.transition(id, ServiceState::Stopped) {
-                    first_error.get_or_insert(Error::Registry(e));
-                    still_running.push(id.clone());
-                },
+                Ok(()) => {
+                    if let Err(e) = self.registry.transition(id, ServiceState::Stopped) {
+                        first_error.get_or_insert(Error::Registry(e));
+                        still_running.push(id.clone());
+                    }
+                }
                 Err(reason) => {
                     first_error.get_or_insert(Error::Service {
-                        id: id.clone(), operation: "stop", reason,
+                        id: id.clone(),
+                        operation: "stop",
+                        reason,
                     });
                     still_running.push(id.clone());
                 }
@@ -209,33 +325,65 @@ impl Application {
         }
         still_running.reverse();
         self.started = still_running;
-        self.phase = if self.started.is_empty() { Phase::Stopped } else { Phase::Running };
-        if let Some(error) = first_error { Err(error) } else { Ok(()) }
+        self.phase = if self.started.is_empty() {
+            Phase::Stopped
+        } else {
+            Phase::Running
+        };
+        if let Some(error) = first_error {
+            Err(error)
+        } else {
+            Ok(())
+        }
     }
     pub fn dispose(&mut self) -> Result<(), Error> {
-        if self.phase == Phase::Disposed { return Ok(()); }
+        if self.phase == Phase::Disposed {
+            return Ok(());
+        }
         self.stop()?;
         for id in self.order()?.into_iter().rev() {
-            self.services.get_mut(&id).ok_or_else(|| Error::MissingService(id.clone()))?
-                .dispose().map_err(|reason| Error::Service {
-                    id: id.clone(), operation: "dispose", reason,
+            self.services
+                .get_mut(&id)
+                .ok_or_else(|| Error::MissingService(id.clone()))?
+                .dispose()
+                .map_err(|reason| Error::Service {
+                    id: id.clone(),
+                    operation: "dispose",
+                    reason,
                 })?;
             self.registry.transition(&id, ServiceState::Disposed)?;
         }
-        let roots: Vec<String> = self.ui.controls.snapshot().into_iter()
-            .filter(|w| w.parent.is_none()).map(|w| w.id.clone()).collect();
-        for root in roots { self.unmount_widget(&root)?; }
+        let roots: Vec<String> = self
+            .ui
+            .controls
+            .snapshot()
+            .into_iter()
+            .filter(|w| w.parent.is_none())
+            .map(|w| w.id.clone())
+            .collect();
+        for root in roots {
+            self.unmount_widget(&root)?;
+        }
         self.phase = Phase::Disposed;
         self.completed.clear();
         Ok(())
     }
     /// App facade delegates service-owned work to KrnlRS.
     pub fn invoke(&mut self, id: &str, input: Data) -> Result<Data, Error> {
-        if self.phase != Phase::Running { return Err(Error::NotRunning); }
-        if self.registry.state(id)? != ServiceState::Running { return Err(Error::NotRunning); }
-        self.services.get_mut(id).ok_or_else(|| Error::MissingService(id.into()))?
-            .invoke(input).map_err(|reason| Error::Service {
-                id: id.into(), operation: "invoke", reason,
+        if self.phase != Phase::Running {
+            return Err(Error::NotRunning);
+        }
+        if self.registry.state(id)? != ServiceState::Running {
+            return Err(Error::NotRunning);
+        }
+        self.services
+            .get_mut(id)
+            .ok_or_else(|| Error::MissingService(id.into()))?
+            .invoke(input)
+            .map_err(|reason| Error::Service {
+                id: id.into(),
+                operation: "invoke",
+                reason,
             })
     }
     pub fn bind_widget(&mut self, widget: Widget, service: &str) -> Result<(), Error> {
@@ -243,28 +391,51 @@ impl Application {
             return Err(Error::MissingService(service.into()));
         }
         let id = widget.id.clone();
-        self.ui.mount(widget).map_err(|e| Error::Ui(format!("{e:?}")))?;
-        self.bindings.insert(id, service.into()); Ok(())
+        self.ui
+            .mount(widget)
+            .map_err(|e| Error::Ui(format!("{e:?}")))?;
+        self.bindings.insert(id, service.into());
+        Ok(())
     }
     pub fn unmount_widget(&mut self, id: &str) -> Result<usize, Error> {
-        let count = self.ui.dispose_subtree(id).map_err(|e| Error::Ui(format!("{e:?}")))?;
-        self.bindings.retain(|w, _| self.ui.controls.get(w).is_some());
-        self.command_results.retain(|w, _| self.ui.controls.get(w).is_some());
+        let count = self
+            .ui
+            .dispose_subtree(id)
+            .map_err(|e| Error::Ui(format!("{e:?}")))?;
+        self.bindings
+            .retain(|w, _| self.ui.controls.get(w).is_some());
+        self.command_results
+            .retain(|w, _| self.ui.controls.get(w).is_some());
         Ok(count)
     }
-    pub fn dispatch_widget(&mut self, id: &str, action: UiAction, payload: Data) -> Result<Data, Error> {
-        self.ui.dispatch(id, action).map_err(|e| Error::Ui(format!("{e:?}")))?;
-        let service = self.bindings.get(id).cloned().ok_or_else(|| Error::Ui("unbound widget".into()))?;
+    pub fn dispatch_widget(
+        &mut self,
+        id: &str,
+        action: UiAction,
+        payload: Data,
+    ) -> Result<Data, Error> {
+        self.ui
+            .dispatch(id, action)
+            .map_err(|e| Error::Ui(format!("{e:?}")))?;
+        let service = self
+            .bindings
+            .get(id)
+            .cloned()
+            .ok_or_else(|| Error::Ui("unbound widget".into()))?;
         let result = self.invoke(&service, payload);
         self.command_results.insert(id.into(), result.clone());
         result
     }
     pub fn workflow_plan(&self, flow: &Workflow) -> Result<Vec<String>, Error> {
-        if flow.id.trim().is_empty() || flow.steps.is_empty() { return Err(Error::Invalid("empty workflow")); }
+        if flow.id.trim().is_empty() || flow.steps.is_empty() {
+            return Err(Error::Invalid("empty workflow"));
+        }
         let mut nodes = BTreeMap::new();
         for step in &flow.steps {
-            if step.id.trim().is_empty() || step.service.trim().is_empty()
-                || nodes.insert(step.id.as_str(), step).is_some() {
+            if step.id.trim().is_empty()
+                || step.service.trim().is_empty()
+                || nodes.insert(step.id.as_str(), step).is_some()
+            {
                 return Err(Error::Invalid("invalid or duplicate workflow step"));
             }
             if self.registry.definition(&step.service).is_none() {
@@ -278,54 +449,99 @@ impl Application {
         let mut done = BTreeSet::new();
         let mut order = Vec::new();
         while !waiting.is_empty() {
-            let ready: Vec<&str> = waiting.iter().copied().filter(|id| {
-                nodes[id].dependencies.iter().all(|dep| done.contains(dep.as_str()))
-            }).collect();
-            if ready.is_empty() { return Err(Error::Invalid("missing dependency or cycle")); }
+            let ready: Vec<&str> = waiting
+                .iter()
+                .copied()
+                .filter(|id| {
+                    nodes[id]
+                        .dependencies
+                        .iter()
+                        .all(|dep| done.contains(dep.as_str()))
+                })
+                .collect();
+            if ready.is_empty() {
+                return Err(Error::Invalid("missing dependency or cycle"));
+            }
             for id in ready {
                 if let Input::FromStep(ref predecessor) = nodes[id].input {
                     if !nodes[id].dependencies.contains(predecessor) {
                         return Err(Error::Invalid("implicit output dependency"));
                     }
                 }
-                waiting.remove(id); done.insert(id); order.push(id.into());
+                waiting.remove(id);
+                done.insert(id);
+                order.push(id.into());
             }
         }
         Ok(order)
     }
     /// Synchronous host-drained DAG: cancellation checks run between operations.
-    pub fn execute_workflow(&mut self, flow: &Workflow, correlation: &str, cancelled: &AtomicBool)
-        -> Result<BTreeMap<String, Data>, Error> {
-        if self.phase != Phase::Running { return Err(Error::NotRunning); }
-        if correlation.trim().is_empty() { return Err(Error::Invalid("missing correlation ID")); }
+    pub fn execute_workflow(
+        &mut self,
+        flow: &Workflow,
+        correlation: &str,
+        cancelled: &AtomicBool,
+    ) -> Result<BTreeMap<String, Data>, Error> {
+        if self.phase != Phase::Running {
+            return Err(Error::NotRunning);
+        }
+        if correlation.trim().is_empty() {
+            return Err(Error::Invalid("missing correlation ID"));
+        }
         let order = self.workflow_plan(flow)?;
-        if cancelled.load(Ordering::Acquire) { return Err(Error::Cancelled); }
+        if cancelled.load(Ordering::Acquire) {
+            return Err(Error::Cancelled);
+        }
         let key = format!("{}:{correlation}", flow.id);
         if let Some((existing, outputs)) = self.completed.get(&key) {
-            if existing != flow { return Err(Error::Invalid("correlation reused for changed workflow")); }
+            if existing != flow {
+                return Err(Error::Invalid("correlation reused for changed workflow"));
+            }
             return Ok(outputs.clone());
         }
         let mut outputs = BTreeMap::new();
         for id in order {
-            if cancelled.load(Ordering::Acquire) { return Err(Error::Cancelled); }
-            let step = flow.steps.iter().find(|s| s.id == id)
+            if cancelled.load(Ordering::Acquire) {
+                return Err(Error::Cancelled);
+            }
+            let step = flow
+                .steps
+                .iter()
+                .find(|s| s.id == id)
                 .ok_or(Error::Invalid("step missing"))?;
             let input = match &step.input {
                 Input::Literal(v) => v.clone(),
-                Input::FromStep(source) => outputs.get(source).cloned()
-                    .ok_or_else(|| Error::Workflow { step: id.clone(), reason: "missing predecessor output".into() })?,
+                Input::FromStep(source) => {
+                    outputs
+                        .get(source)
+                        .cloned()
+                        .ok_or_else(|| Error::Workflow {
+                            step: id.clone(),
+                            reason: "missing predecessor output".into(),
+                        })?
+                }
             };
             let (service, retries) = (step.service.clone(), step.retries);
             let mut output = None;
             let mut last_error = String::new();
             for _ in 0..=retries {
-                if cancelled.load(Ordering::Acquire) { return Err(Error::Cancelled); }
+                if cancelled.load(Ordering::Acquire) {
+                    return Err(Error::Cancelled);
+                }
                 match self.invoke(&service, input.clone()) {
-                    Ok(value) => { output = Some(value); break; },
-                    Err(e) => { last_error = format!("{e:?}"); },
+                    Ok(value) => {
+                        output = Some(value);
+                        break;
+                    }
+                    Err(e) => {
+                        last_error = format!("{e:?}");
+                    }
                 }
             }
-            let value = output.ok_or_else(|| Error::Workflow { step: id.clone(), reason: last_error })?;
+            let value = output.ok_or_else(|| Error::Workflow {
+                step: id.clone(),
+                reason: last_error,
+            })?;
             outputs.insert(id, value);
         }
         self.completed.insert(key, (flow.clone(), outputs.clone()));
