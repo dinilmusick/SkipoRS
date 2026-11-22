@@ -557,7 +557,8 @@ fn optional_service_installation_requires_host_capabilities() {
         ),
         Ok(false)
     );
-    app.inject_host(Box::new(TestHost), required.clone()).unwrap();
+    app.inject_host(Box::new(TestHost), required.clone())
+        .unwrap();
     assert_eq!(
         app.register_if_host(
             &required,
