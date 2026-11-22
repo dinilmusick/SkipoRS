@@ -1,6 +1,5 @@
-//! Rust counterpart of Skipo's portable application construction contracts.
-//! The crate currently exposes only the independently verified environment slice.
-
+//! Portable SkipoRS app facade and legacy verified environment utilities.
 pub mod environment;
-
+pub mod app_env;
 pub mod scaffold;
+pub mod application;

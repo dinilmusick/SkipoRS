@@ -1,4 +1,4 @@
-use skipo_rs::environment::plan_env_file;
+use skipo_rs::app_env::validate_app_env;
 use skipo_rs::scaffold::{plan_rust_scaffold, valid_slug, write_rust_scaffold, ScaffoldError};
 use std::fs;
 use std::path::PathBuf;
@@ -23,7 +23,7 @@ fn deterministic_scaffold_rejects_unsafe_names_and_is_never_blank() {
     let second = plan_rust_scaffold("native-app").unwrap();
     assert_eq!(first, second);
     assert_eq!(first.len(), 4);
-    assert!(plan_env_file(&first[".env.example"], true).is_ok());
+    assert!(validate_app_env(&first[".env.example"]).is_ok());
     assert!(first["Cargo.toml"].contains("name = \"native-app\""));
     assert!(first["README.md"].contains("not a deployed application"));
 }

@@ -1,0 +1,9 @@
+[package]
+name = "skipors-external-consumer"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+skipo-rs = { path = ".." }
+krnlrs = { git = "https://github.com/dinilmusick/KrnlRS", rev = "e93cd570a41e58157bd4b55362c18124167622a4" }
+kloksrs = { git = "https://github.com/dinilmusick/KloksRS", rev = "6530e4818ca55f1571be14650c5cc726d5b6768d" }
+frnlrs = { git = "https://github.com/dinilmusick/FrnlRS", rev = "4325cf84fdad2a51ea41c10bf049342fee2a7327" }
