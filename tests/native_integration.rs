@@ -408,3 +408,75 @@ fn bounded_retry_and_between_operations_cancellation() {
     );
     assert_eq!(reached.load(Ordering::SeqCst), 0);
 }
+
+struct DirtyStart {
+    cleanup_calls: Arc<AtomicUsize>,
+}
+impl NativeService for DirtyStart {
+    fn start(&mut self) -> Result<(), String> {
+        Err("partial allocation before startup failed".into())
+    }
+    fn stop(&mut self) -> Result<(), String> {
+        if self.cleanup_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            Err("transient cleanup error".into())
+        } else {
+            Ok(())
+        }
+    }
+    fn dispose(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn invoke(&mut self, value: Data) -> Result<Data, String> {
+        Ok(value)
+    }
+}
+#[test]
+fn failed_start_and_failed_cleanup_retains_resource_and_running_dependencies() {
+    let cleanup = Arc::new(AtomicUsize::new(0));
+    let mut app = Application::new("recovery", "1").unwrap();
+    app.register_krnl(ServiceDefinition::new("base", "1").unwrap(), |value: Data| {
+        Ok::<_, String>(value)
+    })
+    .unwrap();
+    app.register(
+        ServiceDefinition::new("failing", "1")
+            .unwrap()
+            .with_dependency("base"),
+        DirtyStart {
+            cleanup_calls: Arc::clone(&cleanup),
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        app.start(),
+        Err(Error::Service { id, operation: "start_rollback", .. }) if id == "failing"
+    ));
+    assert_eq!(cleanup.load(Ordering::SeqCst), 1);
+    assert_eq!(app.phase(), Phase::Degraded);
+    assert_eq!(app.state("base"), Ok(ServiceState::Running));
+    assert_eq!(
+        app.start(),
+        Err(Error::Invalid("stop recovery required before restart"))
+    );
+    // Recovery retries failed service cleanup BEFORE stopping dependency.
+    app.stop().unwrap();
+    assert_eq!(cleanup.load(Ordering::SeqCst), 2);
+    assert_eq!(app.state("base"), Ok(ServiceState::Stopped));
+    app.dispose().unwrap();
+    app.dispose().unwrap();
+}
+#[test]
+fn missing_dependency_never_started_can_still_be_disposed() {
+    let mut app = Application::new("invalid-graph", "1").unwrap();
+    app.register(
+        ServiceDefinition::new("orphan", "1")
+            .unwrap()
+            .with_dependency("never-registered"),
+        Broken,
+    )
+    .unwrap();
+    assert!(matches!(app.start(), Err(Error::Registry(_))));
+    app.dispose().unwrap();
+    assert_eq!(app.phase(), Phase::Disposed);
+    app.dispose().unwrap();
+}
