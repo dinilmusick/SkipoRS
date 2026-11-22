@@ -1,0 +1,28 @@
+name: SkipoRS native application verification
+on:
+  push:
+    branches: [main, feat/rust-environment-governance-v2, feat/wave4-native-integration-20261122]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo fmt --manifest-path consumer-smoke/Cargo.toml -- --check
+      - run: cargo test --all-targets
+      - run: cargo test --no-default-features --all-targets
+      - run: cargo run --example scaffold_consumer
+      - run: cargo run --manifest-path consumer-smoke/Cargo.toml
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --no-default-features --all-targets -- -D warnings

@@ -1,0 +1,19 @@
+[package]
+name = "skipo-rs"
+version = "0.1.0"
+edition = "2021"
+description = "Portable deterministic application contract primitives for the ULTRST ecosystem"
+license = "MIT"
+
+[lib]
+name = "skipo_rs"
+path = "src/lib.rs"
+
+[dependencies]
+krnlrs = { git = "https://github.com/dinilmusick/KrnlRS", rev = "e93cd570a41e58157bd4b55362c18124167622a4" }
+kloksrs = { git = "https://github.com/dinilmusick/KloksRS", rev = "6530e4818ca55f1571be14650c5cc726d5b6768d" }
+frnlrs = { git = "https://github.com/dinilmusick/FrnlRS", rev = "4325cf84fdad2a51ea41c10bf049342fee2a7327" }
+floksrs = { git = "https://github.com/dinilmusick/FloksRS", rev = "2213f4ff7261a9763d3b44dfbc2c75c0bb606efc" }
+
+[dev-dependencies]
+serde_json = "1.0"
