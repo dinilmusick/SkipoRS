@@ -497,3 +497,76 @@ fn missing_dependency_never_started_can_still_be_disposed() {
     assert_eq!(app.phase(), Phase::Disposed);
     app.dispose().unwrap();
 }
+
+struct FlakyDispose {
+    dispose_calls: Arc<AtomicUsize>,
+}
+impl NativeService for FlakyDispose {
+    fn start(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn stop(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+    fn dispose(&mut self) -> Result<(), String> {
+        if self.dispose_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            Err("temporary cleanup fault".into())
+        } else {
+            Ok(())
+        }
+    }
+    fn invoke(&mut self, value: Data) -> Result<Data, String> {
+        Ok(value)
+    }
+}
+#[test]
+fn partial_disposal_is_retryable_without_double_registry_transition() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut app = Application::new("cleanup", "1").unwrap();
+    app.register(
+        ServiceDefinition::new("a", "1").unwrap(),
+        FlakyDispose {
+            dispose_calls: Arc::clone(&calls),
+        },
+    )
+    .unwrap();
+    app.register_krnl(ServiceDefinition::new("z", "1").unwrap(), |v: Data| {
+        Ok::<_, String>(v)
+    })
+    .unwrap();
+    app.start().unwrap();
+    assert!(matches!(
+        app.dispose(),
+        Err(Error::Service { id, operation: "dispose", .. }) if id == "a"
+    ));
+    assert_eq!(app.state("z"), Ok(ServiceState::Disposed));
+    app.dispose().unwrap();
+    app.dispose().unwrap();
+    assert_eq!(app.phase(), Phase::Disposed);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+#[test]
+fn optional_service_installation_requires_host_capabilities() {
+    let mut app = Application::new("optional", "1").unwrap();
+    let required = BTreeSet::from(["native-music".to_owned()]);
+    assert_eq!(
+        app.register_if_host(
+            &required,
+            ServiceDefinition::new("conditional", "1").unwrap(),
+            Broken,
+        ),
+        Ok(false)
+    );
+    app.inject_host(Box::new(TestHost), required.clone()).unwrap();
+    assert_eq!(
+        app.register_if_host(
+            &required,
+            ServiceDefinition::new("conditional", "1")
+                .unwrap()
+                .with_capability("optional"),
+            Broken,
+        ),
+        Ok(true)
+    );
+    assert_eq!(app.discover("optional"), vec!["conditional".to_owned()]);
+}
