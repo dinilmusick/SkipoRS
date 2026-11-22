@@ -190,7 +190,7 @@ fn host_and_ui_flow_fail_closed_and_cleanup() {
     assert_eq!(state.get("command_output"), Some(&Data::Null));
     assert!(matches!(state.get("command_error"), Some(Data::Text(_))));
     assert_eq!(app.unmount_widget("trigger"), Ok(1));
-    assert!(app.command_results.get("trigger").is_none());
+    assert!(!app.command_results.contains_key("trigger"));
     assert!(matches!(
         app.dispatch_widget("trigger", Action::Activate, Data::Null),
         Err(Error::Ui(_))
