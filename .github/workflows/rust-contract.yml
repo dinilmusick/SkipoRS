@@ -18,12 +18,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: cargo fmt --all
-      - run: cargo fmt --manifest-path consumer-smoke/Cargo.toml
-      - name: Report source formatting patch
-        if: matrix.os == 'ubuntu-latest'
-        run: git diff --no-ext-diff --color=never -- src/ tests/ examples/ consumer-smoke/
+      - run: cargo fmt --all -- --check
+      - run: cargo fmt --manifest-path consumer-smoke/Cargo.toml -- --check
       - run: cargo test --all-targets
+      - run: cargo test --no-default-features --all-targets
       - run: cargo run --example scaffold_consumer
       - run: cargo run --manifest-path consumer-smoke/Cargo.toml
       - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --no-default-features --all-targets -- -D warnings
