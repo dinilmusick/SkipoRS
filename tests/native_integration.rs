@@ -287,9 +287,10 @@ fn typed_field_mapping_propagates_real_output_and_reports_missing_fields() {
     app.register_krnl(
         ServiceDefinition::new("produce", "1").unwrap(),
         |_: Data| {
-            Ok::<_, String>(Data::Object(std::collections::BTreeMap::from([
-                ("value".to_owned(), Data::Integer(5)),
-            ])))
+            Ok::<_, String>(Data::Object(std::collections::BTreeMap::from([(
+                "value".to_owned(),
+                Data::Integer(5),
+            )])))
         },
     )
     .unwrap();
@@ -321,8 +322,7 @@ fn typed_field_mapping_propagates_real_output_and_reports_missing_fields() {
     };
     let cancelled = AtomicBool::new(false);
     assert_eq!(
-        app.execute_workflow(&flow, "field", &cancelled)
-            .unwrap()["b"],
+        app.execute_workflow(&flow, "field", &cancelled).unwrap()["b"],
         Data::Integer(15)
     );
     let mut absent = flow.clone();
@@ -346,20 +346,22 @@ fn bounded_retry_and_between_operations_cancellation() {
     let observed = Arc::clone(&attempts);
     let mut retry = Application::new("retry", "1").unwrap();
     retry
-        .register_krnl(ServiceDefinition::new("transient", "1").unwrap(), move |data: Data| {
-            if observed.fetch_add(1, Ordering::SeqCst) == 0 {
-                Err("transient".into())
-            } else {
-                Ok(data)
-            }
-        })
+        .register_krnl(
+            ServiceDefinition::new("transient", "1").unwrap(),
+            move |data: Data| {
+                if observed.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Err("transient".into())
+                } else {
+                    Ok(data)
+                }
+            },
+        )
         .unwrap();
     retry.start().unwrap();
     let flow = Workflow {
         id: "retry".into(),
         steps: vec![
-            Step::new("one", "transient", Input::Literal(Data::Integer(8)))
-                .retry_idempotent(1),
+            Step::new("one", "transient", Input::Literal(Data::Integer(8))).retry_idempotent(1),
         ],
     };
     assert_eq!(
@@ -374,10 +376,13 @@ fn bounded_retry_and_between_operations_cancellation() {
     let reached = Arc::new(AtomicUsize::new(0));
     let reached_handler = Arc::clone(&reached);
     let mut app = Application::new("cancel", "1").unwrap();
-    app.register_krnl(ServiceDefinition::new("first", "1").unwrap(), move |v: Data| {
-        host_signal.store(true, Ordering::Release);
-        Ok::<_, String>(v)
-    })
+    app.register_krnl(
+        ServiceDefinition::new("first", "1").unwrap(),
+        move |v: Data| {
+            host_signal.store(true, Ordering::Release);
+            Ok::<_, String>(v)
+        },
+    )
     .unwrap();
     app.register_krnl(
         ServiceDefinition::new("second", "1")
