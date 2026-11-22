@@ -205,6 +205,9 @@ impl Application {
         }
         self.host = Some(host);
         self.available_host = capabilities;
+        // A replacement host changes the execution epoch: never replay old success.
+        self.completed.clear();
+        self.command_results.clear();
         Ok(())
     }
     pub fn host(&self) -> Result<&dyn Host, Error> {
@@ -385,6 +388,10 @@ impl Application {
         }
         self.started.clear();
         self.phase = Phase::Stopped;
+        // Correlation idempotency holds within one running epoch, not across
+        // stopped services or a different host/transport environment.
+        self.completed.clear();
+        self.command_results.clear();
         Ok(())
     }
     pub fn dispose(&mut self) -> Result<(), Error> {
