@@ -227,3 +227,34 @@ fn downstream_app_does_not_require_database_credentials() {
     assert!(validate_app_env("APP_URL=https://one\nAPP_URL=https://two\n").is_err());
     assert!(validate_app_env("").is_err());
 }
+
+struct FlakyStop {
+    failures: usize,
+}
+impl NativeService for FlakyStop {
+    fn start(&mut self) -> Result<(), String> { Ok(()) }
+    fn stop(&mut self) -> Result<(), String> {
+        if self.failures > 0 { self.failures -= 1; Err("dependent cannot stop".into()) }
+        else { Ok(()) }
+    }
+    fn dispose(&mut self) -> Result<(), String> { Ok(()) }
+    fn invoke(&mut self, value: Data) -> Result<Data, String> { Ok(value) }
+}
+#[test]
+fn failed_teardown_preserves_dependencies_and_blocks_restart_until_recovered() {
+    let mut app = Application::new("test", "1").unwrap();
+    app.register_krnl(ServiceDefinition::new("base", "1").unwrap(),
+        |v: Data| Ok::<_, String>(v)).unwrap();
+    app.register(ServiceDefinition::new("dependent", "1").unwrap().with_dependency("base"),
+        FlakyStop { failures: 1 }).unwrap();
+    app.start().unwrap();
+    assert!(matches!(app.stop(), Err(Error::Service { id, operation: "stop", .. }) if id == "dependent"));
+    assert_eq!(app.phase(), Phase::Degraded);
+    // Failed dependent still owns resources, so its dependency must remain running.
+    assert_eq!(app.state("base"), Ok(ServiceState::Running));
+    assert_eq!(app.start(), Err(Error::Invalid("stop recovery required before restart")));
+    assert_eq!(app.invoke("base", Data::Null), Err(Error::NotRunning));
+    app.stop().unwrap();
+    assert_eq!(app.state("base"), Ok(ServiceState::Stopped));
+    app.dispose().unwrap();
+}
