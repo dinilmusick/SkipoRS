@@ -174,7 +174,20 @@ fn host_and_ui_flow_fail_closed_and_cleanup() {
         app.command_results.get("trigger"),
         Some(&Ok(Data::Integer(8)))
     );
+    let state = &app.ui.runtime.entity("trigger").unwrap().data;
+    assert_eq!(state.get("command_success"), Some(&Data::Bool(true)));
+    assert_eq!(state.get("command_output"), Some(&Data::Integer(8)));
+    assert_eq!(state.get("command_error"), Some(&Data::Null));
+    assert!(matches!(
+        app.dispatch_widget("trigger", Action::Activate, Data::Text("invalid".into())),
+        Err(Error::Service { operation: "invoke", .. })
+    ));
+    let state = &app.ui.runtime.entity("trigger").unwrap().data;
+    assert_eq!(state.get("command_success"), Some(&Data::Bool(false)));
+    assert_eq!(state.get("command_output"), Some(&Data::Null));
+    assert!(matches!(state.get("command_error"), Some(Data::Text(_))));
     assert_eq!(app.unmount_widget("trigger"), Ok(1));
+    assert!(app.command_results.get("trigger").is_none());
     assert!(matches!(
         app.dispatch_widget("trigger", Action::Activate, Data::Null),
         Err(Error::Ui(_))
