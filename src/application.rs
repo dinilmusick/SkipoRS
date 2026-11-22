@@ -92,6 +92,7 @@ pub enum Phase {
     Created,
     Running,
     Stopped,
+    Degraded,
     Disposed,
 }
 
@@ -256,6 +257,9 @@ impl Application {
         if self.phase == Phase::Running {
             return Ok(());
         }
+        if self.phase == Phase::Degraded {
+            return Err(Error::Invalid("stop recovery required before restart"));
+        }
         for cap in &self.required_host {
             if self.host.is_none() || !self.available_host.contains(cap) {
                 return Err(Error::MissingHost(cap.clone()));
@@ -298,43 +302,34 @@ impl Application {
         if self.phase == Phase::Disposed {
             return Err(Error::Disposed);
         }
-        let mut first_error = None;
-        let mut still_running = Vec::new();
-        for id in self.started.iter().rev() {
-            let result = self
+        // Fail fast: never stop a dependency while a dependent failed to stop.
+        // Retain the remaining prefix for an explicit recovery attempt.
+        let pending = self.started.clone();
+        for index in (0..pending.len()).rev() {
+            let id = &pending[index];
+            let outcome = self
                 .services
                 .get_mut(id)
                 .ok_or_else(|| Error::MissingService(id.clone()))?
                 .stop();
-            match result {
-                Ok(()) => {
-                    if let Err(e) = self.registry.transition(id, ServiceState::Stopped) {
-                        first_error.get_or_insert(Error::Registry(e));
-                        still_running.push(id.clone());
-                    }
-                }
-                Err(reason) => {
-                    first_error.get_or_insert(Error::Service {
-                        id: id.clone(),
-                        operation: "stop",
-                        reason,
-                    });
-                    still_running.push(id.clone());
-                }
+            if let Err(reason) = outcome {
+                self.started = pending[..=index].to_vec();
+                self.phase = Phase::Degraded;
+                return Err(Error::Service {
+                    id: id.clone(),
+                    operation: "stop",
+                    reason,
+                });
+            }
+            if let Err(e) = self.registry.transition(id, ServiceState::Stopped) {
+                self.started = pending[..=index].to_vec();
+                self.phase = Phase::Degraded;
+                return Err(Error::Registry(e));
             }
         }
-        still_running.reverse();
-        self.started = still_running;
-        self.phase = if self.started.is_empty() {
-            Phase::Stopped
-        } else {
-            Phase::Running
-        };
-        if let Some(error) = first_error {
-            Err(error)
-        } else {
-            Ok(())
-        }
+        self.started.clear();
+        self.phase = Phase::Stopped;
+        Ok(())
     }
     pub fn dispose(&mut self) -> Result<(), Error> {
         if self.phase == Phase::Disposed {
