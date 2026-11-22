@@ -100,6 +100,7 @@ pub enum Phase {
 pub enum Input {
     Literal(Data),
     FromStep(String),
+    FromField { step: String, field: String },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
@@ -458,8 +459,18 @@ impl Application {
                 return Err(Error::Invalid("missing dependency or cycle"));
             }
             for id in ready {
-                if let Input::FromStep(ref predecessor) = nodes[id].input {
-                    if !nodes[id].dependencies.contains(predecessor) {
+                let predecessor = match &nodes[id].input {
+                    Input::Literal(_) => None,
+                    Input::FromStep(source) => Some(source),
+                    Input::FromField { step: source, field } => {
+                        if field.trim().is_empty() {
+                            return Err(Error::Invalid("empty output field"));
+                        }
+                        Some(source)
+                    }
+                };
+                if let Some(source) = predecessor {
+                    if !nodes[id].dependencies.contains(source) {
                         return Err(Error::Invalid("implicit output dependency"));
                     }
                 }
@@ -507,13 +518,22 @@ impl Application {
             let input = match &step.input {
                 Input::Literal(v) => v.clone(),
                 Input::FromStep(source) => {
-                    outputs
-                        .get(source)
-                        .cloned()
-                        .ok_or_else(|| Error::Workflow {
+                    outputs.get(source).cloned().ok_or_else(|| Error::Workflow {
+                        step: id.clone(),
+                        reason: "missing predecessor output".into(),
+                    })?
+                }
+                Input::FromField { step: source, field } => {
+                    match outputs.get(source) {
+                        Some(Data::Object(properties)) => properties.get(field).cloned().ok_or_else(|| Error::Workflow {
                             step: id.clone(),
-                            reason: "missing predecessor output".into(),
-                        })?
+                            reason: "missing output field".into(),
+                        })?,
+                        _ => return Err(Error::Workflow {
+                            step: id.clone(),
+                            reason: "predecessor output is not an object".into(),
+                        }),
+                    }
                 }
             };
             let (service, retries) = (step.service.clone(), step.retries);
