@@ -225,6 +225,23 @@ impl Application {
         self.services.insert(id, Box::new(service));
         Ok(())
     }
+    /// Install a service only when the injected host advertises all requirements.
+    /// A skipped service is never registered or considered during app startup.
+    pub fn register_if_host(
+        &mut self,
+        required: &BTreeSet<String>,
+        def: ServiceDefinition,
+        service: impl NativeService + 'static,
+    ) -> Result<bool, Error> {
+        if self.phase != Phase::Created {
+            return Err(Error::Invalid("registration is closed"));
+        }
+        if !required.is_subset(&self.available_host) {
+            return Ok(false);
+        }
+        self.register(def, service)?;
+        Ok(true)
+    }
     pub fn register_krnl<F>(&mut self, def: ServiceDefinition, function: F) -> Result<(), Error>
     where
         F: Functionality<Data, Data, String> + Send + 'static,
@@ -381,6 +398,10 @@ impl Application {
             .order()
             .unwrap_or_else(|_| self.services.keys().cloned().collect());
         for id in order.into_iter().rev() {
+            // Retry after a partial disposal must not transition a disposed service twice.
+            if self.registry.state(&id)? == ServiceState::Disposed {
+                continue;
+            }
             self.services
                 .get_mut(&id)
                 .ok_or_else(|| Error::MissingService(id.clone()))?
