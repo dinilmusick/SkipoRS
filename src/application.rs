@@ -145,6 +145,7 @@ pub struct Application {
     registry: ServiceRegistry,
     services: BTreeMap<String, Box<dyn NativeService>>,
     started: Vec<String>,
+    pending_start_cleanup: Option<String>,
     phase: Phase,
     required_host: BTreeSet<String>,
     available_host: BTreeSet<String>,
@@ -166,6 +167,7 @@ impl Application {
             registry: ServiceRegistry::new(),
             services: BTreeMap::new(),
             started: Vec::new(),
+            pending_start_cleanup: None,
             phase: Phase::Created,
             required_host: BTreeSet::new(),
             available_host: BTreeSet::new(),
@@ -251,6 +253,36 @@ impl Application {
         }
         Ok(result)
     }
+    /// Failed startup can leave resources owned even when the service reports an error.
+    /// Retain its handle and running dependencies until cleanup succeeds.
+    fn rollback_failed_start(&mut self, id: String, reason: String) -> Error {
+        let cleanup = self
+            .services
+            .get_mut(&id)
+            .map(|service| service.stop())
+            .unwrap_or_else(|| Err("missing service during rollback".into()));
+        if let Err(cleanup_reason) = cleanup {
+            self.pending_start_cleanup = Some(id.clone());
+            self.phase = Phase::Degraded;
+            return Error::Service {
+                id,
+                operation: "start_rollback",
+                reason: format!("startup: {reason}; cleanup: {cleanup_reason}"),
+            };
+        }
+        match self.stop() {
+            Ok(()) => Error::Service {
+                id,
+                operation: "start",
+                reason,
+            },
+            Err(rollback_reason) => Error::Service {
+                id,
+                operation: "start_rollback",
+                reason: format!("startup: {reason}; rollback: {rollback_reason:?}"),
+            },
+        }
+    }
     pub fn start(&mut self) -> Result<(), Error> {
         if self.phase == Phase::Disposed {
             return Err(Error::Disposed);
@@ -277,22 +309,10 @@ impl Application {
                 .ok_or_else(|| Error::MissingService(id.clone()))?
                 .start();
             if let Err(reason) = result {
-                if let Some(service) = self.services.get_mut(&id) {
-                    let _ = service.stop();
-                }
-                let _ = self.stop();
-                return Err(Error::Service {
-                    id,
-                    operation: "start",
-                    reason,
-                });
+                return Err(self.rollback_failed_start(id, reason));
             }
             if let Err(err) = self.registry.transition(&id, ServiceState::Running) {
-                if let Some(service) = self.services.get_mut(&id) {
-                    let _ = service.stop();
-                }
-                let _ = self.stop();
-                return Err(err.into());
+                return Err(self.rollback_failed_start(id, format!("registry: {err:?}")));
             }
             self.started.push(id);
         }
@@ -302,6 +322,24 @@ impl Application {
     pub fn stop(&mut self) -> Result<(), Error> {
         if self.phase == Phase::Disposed {
             return Err(Error::Disposed);
+        }
+        // An incompletely started service may still own resources. Always retry
+        // its cleanup before stopping any running dependencies.
+        if let Some(id) = self.pending_start_cleanup.clone() {
+            let result = self
+                .services
+                .get_mut(&id)
+                .ok_or_else(|| Error::MissingService(id.clone()))?
+                .stop();
+            if let Err(reason) = result {
+                self.phase = Phase::Degraded;
+                return Err(Error::Service {
+                    id,
+                    operation: "stop_startup_failure",
+                    reason,
+                });
+            }
+            self.pending_start_cleanup = None;
         }
         // Fail fast: never stop a dependency while a dependent failed to stop.
         // Retain the remaining prefix for an explicit recovery attempt.
@@ -337,7 +375,10 @@ impl Application {
             return Ok(());
         }
         self.stop()?;
-        for id in self.order()?.into_iter().rev() {
+        // A never-started graph can have unresolved dependencies. No service is
+        // running, so dispose registered handles in stable lexical order.
+        let order = self.order().unwrap_or_else(|_| self.services.keys().cloned().collect());
+        for id in order.into_iter().rev() {
             self.services
                 .get_mut(&id)
                 .ok_or_else(|| Error::MissingService(id.clone()))?
